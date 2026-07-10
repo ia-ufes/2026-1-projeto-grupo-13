@@ -18,7 +18,7 @@ CIDADES = {
     "fundao": "https://www.olx.com.br/imoveis/venda/estado-es/norte-do-espirito-santo/outras-cidades/fundao",
 }
  
-MAX_PAGINAS_POR_CIDADE = 20    
+MAX_PAGINAS_POR_CIDADE = 25    
 ARQUIVO_SAIDA = "dataset_olx_imoveis.csv"
 DELAY_MIN, DELAY_MAX = 3.0, 5.0 
  

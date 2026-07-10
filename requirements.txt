@@ -1,0 +1,9 @@
+pandas
+numpy
+scikit-learn
+xgboost==3.3.0
+lightgbm==4.6.0
+joblib
+matplotlib
+requests
+beautifulsoup4

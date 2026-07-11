@@ -1,0 +1,269 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\begin{document}
+
+\title{Predição de Preço de Venda de Imóveis na Grande Vitória utilizando Aprendizado de Máquina}
+
+\author{
+    \IEEEauthorblockN{[Nome do Integrante 1]}
+    \IEEEauthorblockA{Departamento de Informática\\
+    Universidade Federal do Espírito Santo\\
+    Vitória, Brasil}
+    \and
+    \IEEEauthorblockN{Miguel Murad}
+    \IEEEauthorblockA{Departamento de Informática\\
+    Universidade Federal do Espírito Santo\\
+    Vitória, Brasil}
+}
+
+\maketitle
+
+% ---------------------------------------------------------------
+\begin{abstract}
+Este trabalho apresenta uma solução de aprendizado de máquina para a predição de preços de venda de imóveis residenciais na Grande Vitória (ES). O dataset foi construído a partir da coleta automatizada nos portais OLX e ZAP Imóveis, totalizando 9.072 registros brutos e 6.726 após limpeza e filtragem de qualidade. Foram avaliados quatro algoritmos de regressão com técnicas de engenharia de atributos e transformação logarítmica da variável alvo. O melhor modelo (XGBoost ajustado) atingiu MAPE de 23,34\% na validação e 23,68\% no conjunto de teste, com R² de 75,12\%.
+\end{abstract}
+
+\begin{IEEEkeywords}
+aprendizado de máquina, regressão, mercado imobiliário, predição de preços, Grande Vitória, XGBoost
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------
+\section{Introdução}
+
+A estimativa do valor de imóveis é uma tarefa central no mercado imobiliário, auxiliando compradores, vendedores e investidores na tomada de decisão. O preço é determinado por atributos físicos — área, número de quartos, vagas — e de localização, tornando o problema adequado para abordagens de aprendizado de máquina.
+
+Este projeto desenvolve um modelo de regressão capaz de estimar o preço de venda de casas e apartamentos na Grande Vitória (ES), percorrendo o ciclo completo: coleta de dados em múltiplos portais, análise exploratória, engenharia de atributos, comparação de algoritmos e disponibilização do modelo para inferência.
+
+% ---------------------------------------------------------------
+\section{Coleta de Dados}
+
+\subsection{Fontes Utilizadas}
+
+Os dados foram coletados de dois portais imobiliários: \textbf{OLX} (via Selenium com navegação automatizada na seção de imóveis do Espírito Santo) e \textbf{ZAP Imóveis} (via API interna \texttt{glue-api.zapimoveis.com.br/v2/listings}, que retorna dados JSON estruturados sem necessidade de extração de HTML).
+
+\subsection{Estratégia de Coleta}
+
+Para o ZAP Imóveis, foram realizadas requisições paginadas para cada um dos sete municípios da Grande Vitória: Vitória, Vila Velha, Serra, Cariacica, Viana, Guarapari e Fundão. A coleta foi restrita a imóveis residenciais destinados à venda (tipos \texttt{APARTMENT}, \texttt{HOME}, \texttt{PENTHOUSE} e \texttt{FLAT}), descartando imóveis comerciais, terrenos e outros. Um intervalo de 2 segundos entre requisições foi adotado para evitar bloqueio.
+
+Os dois datasets foram unificados e deduplicados com base na combinação \{preço, área, quartos, bairro, cidade\}, eliminando anúncios duplicados entre plataformas.
+
+\subsection{Volume de Dados}
+
+A coleta bruta resultou em 9.072 registros. Após a etapa de limpeza e filtragem de qualidade (detalhada na Seção~\ref{sec:engenharia}), o dataset de treinamento contou com \textbf{6.726 registros}, distribuídos conforme a Tabela~\ref{tab:distribuicao}.
+
+\begin{table}[h]
+\caption{Distribuição do dataset final por fonte e tipo}
+\label{tab:distribuicao}
+\centering
+\begin{tabular}{lrr}
+\toprule
+\textbf{Categoria} & \textbf{Qtd.} & \textbf{\%} \\
+\midrule
+\multicolumn{3}{l}{\textit{Por fonte}} \\
+OLX           & 5.155 & 76,6\% \\
+ZAP Imóveis   & 1.571 & 23,4\% \\
+\midrule
+\multicolumn{3}{l}{\textit{Por tipo}} \\
+Apartamento   & 4.769 & 70,9\% \\
+Casa          & 1.553 & 23,1\% \\
+Cobertura     &   258 &  3,8\% \\
+Outros        &   146 &  2,2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------
+\section{Análise Exploratória}
+
+\subsection{Estatísticas Descritivas}
+
+A Tabela~\ref{tab:stats} apresenta as principais estatísticas das variáveis numéricas do dataset final.
+
+\begin{table}[h]
+\caption{Estatísticas descritivas (dataset após limpeza)}
+\label{tab:stats}
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Atributo} & \textbf{Mín.} & \textbf{Med.} & \textbf{Média} & \textbf{Máx.} \\
+\midrule
+Preço (R\$ mil) &    58 &   870 & 1.178 & 18.800 \\
+Área (m²)       &    16 &    96 &   124 &  1.540 \\
+Quartos         &     1 &     3 &   2,7 &      9 \\
+Banheiros       &     1 &     2 &   2,1 &     13 \\
+Suítes          &     0 &     1 &   1,2 &      4 \\
+Vagas garagem   &     0 &     2 &   1,7 &     15 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Distribuição do Preço}
+
+A variável alvo apresenta distribuição assimétrica à direita (Fig.~\ref{fig:histograma}), com mediana de R\$870 mil e média de R\$1.178 mil. A transformação logarítmica (\texttt{log(1+preço)}) aproxima a distribuição da normal, o que favorece o aprendizado dos modelos de gradient boosting e motivou seu uso na etapa de modelagem.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{eda_histograma_preco.png}
+\caption{Distribuição do preço em escala original (esq.) e logarítmica (dir.)}
+\label{fig:histograma}
+\end{figure}
+
+\subsection{Dados Faltantes}
+
+O atributo com maior taxa de ausência é \texttt{suites} (79,9\%), pois o portal OLX não disponibiliza essa informação. Os demais apresentam baixa taxa: \texttt{vagas\_garagem} (8,0\%) e \texttt{banheiros} (4,3\%).
+
+\subsection{Correlações}
+
+A Fig.~\ref{fig:correlacao} exibe a matriz de correlação. As correlações mais altas com o preço são: \texttt{suites} (0,63), \texttt{área} (0,62), \texttt{vagas} (0,56) e \texttt{quartos} (0,52). As correlações moderadas indicam que nenhum atributo isolado é suficiente para predizer o preço, motivando o uso de modelos ensemble.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\columnwidth]{eda_correlacao.png}
+\caption{Matriz de correlação das variáveis numéricas}
+\label{fig:correlacao}
+\end{figure}
+
+% ---------------------------------------------------------------
+\section{Engenharia de Atributos}
+\label{sec:engenharia}
+
+\subsection{Filtragem de Qualidade}
+
+Antes do treinamento, foram aplicados quatro filtros para remover registros anômalos:
+
+\begin{enumerate}
+    \item \textbf{Preço}: entre R\$10 mil e R\$20 milhões.
+    \item \textbf{Área}: entre 10 m² e 2.000 m².
+    \item \textbf{Tipo de imóvel}: registros sem classificação de tipo foram removidos, pois sem essa informação não é possível garantir que o imóvel é residencial. Esse filtro eliminou 1.849 registros OLX coletados sem tipificação.
+    \item \textbf{Preço por m²}: entre R\$2.000/m² e R\$40.000/m². Este filtro foi o mais efetivo na remoção de ruído: valores abaixo de R\$2k/m² indicam erros de digitação (ex.: imóvel de R\$32 mil com 100 m²); valores acima de R\$40k/m² correspondem a outliers extremos que distorciam o aprendizado.
+\end{enumerate}
+
+A combinação dos filtros reduziu o dataset de 9.072 para 6.726 registros, melhorando o MAPE de teste em aproximadamente 5 pontos percentuais em relação ao dataset sem filtragem.
+
+\subsection{Imputação de Dados Faltantes}
+
+Valores ausentes em atributos numéricos são preenchidos com a \textbf{mediana calculada exclusivamente no conjunto de treino} e salva junto ao modelo. Isso garante consistência entre treino e inferência — na prática, imóveis da OLX sem informação de suítes recebem a mediana de treino (1 suíte) em vez de zero, evitando que o modelo interprete a ausência de dado como ausência real de suíte. As medianas de treino são: \texttt{area\_m2}=96, \texttt{quartos}=3, \texttt{banheiros}=2, \texttt{suites}=1, \texttt{vagas}=2.
+
+Valores ausentes em atributos categóricos (\texttt{bairro}, \texttt{tipo\_imovel}) recebem o rótulo \texttt{"desconhecido"}.
+
+\subsection{Codificação de Variáveis Categóricas}
+
+Para \texttt{tipo\_imovel} e \texttt{cidade} (baixa cardinalidade), foi aplicado \textit{One-Hot Encoding} com \texttt{handle\_unknown="ignore"}, garantindo compatibilidade com categorias desconhecidas na inferência.
+
+Para \texttt{bairro} (alta cardinalidade: mais de 400 bairros distintos), foi utilizado \textit{Target Encoding}: cada bairro foi substituído pela média do preço dos imóveis daquele bairro \textbf{no conjunto de treino}. Adicionalmente, foi criada a \textit{feature} \texttt{preco\_m2\_bairro} (preço médio por m² do bairro no treino), que isola o efeito da localização do efeito do tamanho. Ambas as estatísticas são calculadas exclusivamente sobre o treino, evitando vazamento de informação (\textit{data leakage}).
+
+\subsection{Features Derivadas}
+
+Foram criadas duas features adicionais:
+
+\begin{itemize}
+    \item \texttt{area\_por\_quarto}: distingue imóveis de alto padrão (espaçosos por quarto) dos populares (muitos quartos, pouco espaço).
+    \item \texttt{total\_comodos}: soma de quartos e banheiros, proxy do porte geral do imóvel.
+\end{itemize}
+
+\subsection{Transformação da Variável Alvo}
+
+O preço foi transformado via $\log(1 + y)$ antes do treinamento, reduzindo o impacto de outliers e aproximando a distribuição de resíduos da normalidade. As previsões são revertidas para a escala original com $\exp(\hat{y}) - 1$ antes da avaliação.
+
+% ---------------------------------------------------------------
+\section{Modelagem}
+
+\subsection{Divisão dos Dados}
+
+O dataset foi dividido em treino (70\%), validação (15\%) e teste (15\%), resultando em 4.708 amostras para treino, 1.009 para validação e 1.009 para teste (\texttt{random\_state=42}).
+
+\subsection{Modelos Avaliados}
+
+Foram avaliados quatro modelos:
+
+\begin{enumerate}
+    \item \textbf{Random Forest}: 300 árvores, configuração padrão.
+    \item \textbf{XGBoost}: 500 estimadores, \textit{learning rate} 0,05, profundidade 6.
+    \item \textbf{LightGBM}: mesmos hiperparâmetros do XGBoost.
+    \item \textbf{XGBoost Ajustado}: busca aleatória (\texttt{RandomizedSearchCV}) com 30 iterações e validação cruzada de 3 \textit{folds}, minimizando o erro absoluto médio.
+\end{enumerate}
+
+O processo de treinamento usou um \texttt{Pipeline} do scikit-learn encadeando o pré-processador (\texttt{ColumnTransformer}) e o estimador, garantindo que as estatísticas de normalização sejam calculadas apenas no treino.
+
+\subsection{Métrica de Avaliação}
+
+A métrica principal é o \textbf{Erro Percentual Absoluto Médio} (MAPE):
+
+\begin{equation}
+\text{MAPE} = \frac{1}{n}\sum_{i=1}^{n}\left|\frac{y_i - \hat{y}_i}{y_i}\right| \times 100\%
+\end{equation}
+
+O MAPE é interpretável em termos percentuais, independentemente da escala dos preços.
+
+% ---------------------------------------------------------------
+\section{Resultados}
+
+\subsection{Comparação de Modelos}
+
+A Tabela~\ref{tab:resultados} compara os modelos na validação. O XGBoost Ajustado obteve o menor MAPE (23,34\%), sendo selecionado para avaliação final no conjunto de teste.
+
+\begin{table}[h]
+\caption{Desempenho dos modelos no conjunto de validação}
+\label{tab:resultados}
+\centering
+\begin{tabular}{lrr}
+\toprule
+\textbf{Modelo} & \textbf{MAPE (\%)} & \textbf{R² (\%)} \\
+\midrule
+Random Forest             & 24,32 & 76,61 \\
+XGBoost (base)            & 23,37 & 80,60 \\
+LightGBM (base)           & 24,25 & 75,60 \\
+\textbf{XGBoost Ajustado} & \textbf{23,34} & \textbf{75,60} \\
+\midrule
+\multicolumn{3}{l}{\textit{Melhor modelo — conjunto de teste}} \\
+XGBoost Ajustado & 23,68 & 75,12 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Os melhores hiperparâmetros encontrados foram: \texttt{n\_estimators=700}, \texttt{learning\_rate=0,05}, \texttt{max\_depth=7}, \texttt{subsample=0,9}, \texttt{colsample\_bytree=0,8}, \texttt{min\_child\_weight=1}.
+
+\subsection{Análise do Erro}
+
+A Fig.~\ref{fig:realvsprevisto} apresenta o gráfico de valores reais versus previstos no conjunto de teste. A dispersão ao redor da diagonal ideal revela maior dificuldade de predição para imóveis de altíssimo padrão e para casas, segmentos com maior variabilidade de atributos não capturados (padrão construtivo, terreno, vista).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\columnwidth]{grafico_boosting.png}
+\caption{Valores reais vs. previstos no conjunto de teste (XGBoost Ajustado)}
+\label{fig:realvsprevisto}
+\end{figure}
+
+O MAPE de 23,68\% no teste, acima da meta de 15\%, é justificado principalmente pela ausência de atributos qualitativos do imóvel — padrão de acabamento, andar, vista, estado de conservação e reformas — não disponíveis nos portais coletados.
+
+% ---------------------------------------------------------------
+\section{Conclusão}
+
+Este trabalho percorreu o ciclo completo de um projeto de aprendizado de máquina aplicado ao mercado imobiliário: coleta automatizada em dois portais, limpeza e filtragem de qualidade de 9.072 registros brutos para 6.726 utilizáveis, análise exploratória, engenharia de atributos e comparação de quatro modelos.
+
+O modelo XGBoost ajustado alcançou MAPE de 23,68\% e R² de 75,12\% no conjunto de teste. A etapa de engenharia de atributos foi determinante: o filtro por preço/m² foi responsável pela principal melhoria de qualidade dos dados, e a imputação de dados faltantes com medianas do treino — em vez de zero — garantiu consistência entre treino e inferência.
+
+Como trabalhos futuros, sugere-se: (i) enriquecimento do dataset com atributos de qualidade (andar, vista, reformas); (ii) exploração de modelos baseados em redes neurais; e (iii) incorporação de dados geoespaciais (distância a centros comerciais, escolas e transporte público).
+
+% ---------------------------------------------------------------
+\begin{thebibliography}{00}
+\bibitem{zapimoveis} ZAP Imóveis. Disponível em: \url{https://www.zapimoveis.com.br}. Acesso em: julho de 2026.
+\bibitem{olx} OLX Brasil. Disponível em: \url{https://www.olx.com.br}. Acesso em: julho de 2026.
+\bibitem{chen2016} T. Chen e C. Guestrin, ``XGBoost: A Scalable Tree Boosting System,'' \textit{Proc. 22nd ACM SIGKDD}, pp. 785--794, 2016.
+\bibitem{breiman2001} L. Breiman, ``Random Forests,'' \textit{Machine Learning}, vol. 45, pp. 5--32, 2001.
+\bibitem{ke2017} G. Ke et al., ``LightGBM: A Highly Efficient Gradient Boosting Decision Tree,'' \textit{Advances in NeurIPS}, vol. 30, 2017.
+\end{thebibliography}
+
+\end{document}

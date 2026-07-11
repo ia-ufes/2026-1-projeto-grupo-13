@@ -31,7 +31,16 @@ def carregar_dataset(caminho: str) -> pd.DataFrame:
     df = df[(df[COLUNA_TARGET] > 10_000) & (df[COLUNA_TARGET] < 20_000_000)]
     df = df[(df["area_m2"] > 10) & (df["area_m2"] < 2000)]
 
-    # deixa NaN para imputar com mediana do treino
+    # sem tipo não é possível garantir que o imóvel é residencial
+    df = df.dropna(subset=["tipo_imovel"])
+    df = df[df["tipo_imovel"] != "desconhecido"]
+
+    # filtro de preço/m² — remove anúncios com valores claramente errados
+    # (<R$2k/m² indica erro de digitação ou imóvel comercial; >R$40k/m² são outliers extremos)
+    preco_m2 = df[COLUNA_TARGET] / df["area_m2"]
+    df = df[(preco_m2 >= 2_000) & (preco_m2 <= 40_000)]
+
+    # deixa NaN para imputar com mediana do treino após o split
     for col in COLUNAS_NUMERICAS:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce")

@@ -3,6 +3,7 @@ import random
 import re
 import csv
 import os
+import unicodedata
 from urllib.parse import urljoin
 
 from playwright.sync_api import sync_playwright
@@ -18,7 +19,7 @@ CIDADES = {
     "fundao": "https://www.olx.com.br/imoveis/venda/estado-es/norte-do-espirito-santo/outras-cidades/fundao",
 }
  
-MAX_PAGINAS_POR_CIDADE = 25    
+MAX_PAGINAS_POR_CIDADE = 50    
 ARQUIVO_SAIDA = "dataset_olx_imoveis.csv"
 DELAY_MIN, DELAY_MAX = 3.0, 5.0 
  
@@ -50,6 +51,18 @@ def extrair_id_da_url(url):
     match_vi = re.search(r"/vi/(\d+)", url)
     return match_vi.group(1) if match_vi else None
 
+def normalizar_texto(texto):
+    """
+    Remove acentos e deixa em minúsculo, para comparar nomes de cidade de
+    forma robusta (ex: 'Fundão' vs 'fundao' devem ser considerados iguais).
+    """
+    if not texto:
+        return ""
+    nfkd = unicodedata.normalize("NFKD", texto)
+    sem_acento = "".join(c for c in nfkd if not unicodedata.combining(c))
+    sem_hifen = sem_acento.replace("-", " ").replace("_", " ")
+    return re.sub(r"\s+", " ", sem_hifen).lower().strip()
+
 def salvar_linha_csv(dados, arquivo):
     escrever_cabecalho = not os.path.exists(arquivo)
     with open(arquivo, "a", newline="", encoding="utf-8") as f:
@@ -73,29 +86,30 @@ def extrair_dados_da_listagem(soup, cidade_busca):
         dados = {campo: None for campo in CAMPOS_CSV}
         dados["link"] = link_completo
         dados["id_imovel"] = extrair_id_da_url(link_completo)
-        dados["cidade"] = cidade_busca.capitalize()
         
         titulo_tag = card.select_one("h2, p[class*='title'], span[class*='title']")
         titulo_texto = titulo_tag.get_text(strip=True) if titulo_tag else ""
         
-        for t in ["apartamento", "casa", "cobertura", "kitnet", "terreno", "studio", "loft", "duplex"]:
+        for t in ["apartamento", "casa", "cobertura", "kitnet", "studio", "loft", "duplex"]:
             if t in titulo_texto.lower():
                 dados["tipo_imovel"] = t
                 break
-        if not dados["tipo_imovel"]:
-            dados["tipo_imovel"] = "outro"
 
         # Preço
         preco_tag = card.select_one("h3, p[class*='price'], span[class*='price']")
         if preco_tag:
-            dados["preco"] = limpar_preco(preco_tag.get_text(strip=True))
+            num = limpar_preco(preco_tag.get_text(strip=True))
+            if num and num > 10000:
+                dados["preco"] = num
             
         # Localização / Bairro
         loc_tag = card.select_one("p.olx-adcard__location, p[class*='location']")
         if loc_tag:
             texto_loc = loc_tag.get_text(strip=True)
             if "," in texto_loc:
-                bairro_bruto = texto_loc.split(",")[1].strip()
+                partes = texto_loc.split(",")
+                cidade_card = partes[0].strip()
+                bairro_bruto = partes[1].strip()
             else:
                 padrao_cidade = rf"^{cidade_busca}[,\s-]+"
                 bairro_bruto = re.sub(padrao_cidade, "", texto_loc, flags=re.IGNORECASE).strip()
@@ -103,6 +117,11 @@ def extrair_dados_da_listagem(soup, cidade_busca):
             padrao_data = r'(hoje|ontem|há\s+\d+\s+\w+|\d{1,2}\s*de\s*\w+|\d{2}/\d{2})'
             bairro_limpo = re.split(padrao_data, bairro_bruto, flags=re.IGNORECASE)[0].strip()
             dados["bairro"] = bairro_limpo if bairro_limpo else None
+        cidade_confere = (
+            cidade_card is not None
+            and normalizar_texto(cidade_card) == normalizar_texto(cidade_busca)
+        )
+        dados["cidade"] = cidade_card if cidade_card else cidade_busca.capitalize()
                 
         # Características (m², quartos, vagas, banheiros)
         caracteristicas_itens = card.select("div[class*='specs'], ul[class*='specs'], list, span[class*='spec']")
@@ -116,22 +135,22 @@ def extrair_dados_da_listagem(soup, cidade_busca):
  
             if dados["area_m2"] is None:
                 num = extrair_numero_proximo(conteudo_busca, r"m²")
-                if num and num < 10000:
+                if num and num < 500:
                     dados["area_m2"] = num
  
             if dados["quartos"] is None:
                 num = extrair_numero_proximo(conteudo_busca, r"quartos?")
-                if num and num < 20:
+                if num and num < 10:
                     dados["quartos"] = num
  
             if dados["vagas_garagem"] is None:
                 num = extrair_numero_proximo(conteudo_busca, r"(vagas?|garagem)")
-                if num and num < 30:
+                if num and num < 10:
                     dados["vagas_garagem"] = num
  
             if dados["banheiros"] is None:
                 num = extrair_numero_proximo(conteudo_busca, r"banheiros?")
-                if num and num < 20:
+                if num and num < 10:
                     dados["banheiros"] = num
  
         if dados["area_m2"] is None:
@@ -140,7 +159,7 @@ def extrair_dados_da_listagem(soup, cidade_busca):
                 dados["area_m2"] = extrair_numero_proximo(m2_tag, r"m²")
                 
         # Só salva quando tem esses itens
-        if dados["preco"] and (dados["area_m2"] or dados["quartos"]):
+        if dados["preco"] and dados["area_m2"] and dados["quartos"] and cidade_confere:
             imoveis_coletados.append(dados)
             
     return imoveis_coletados

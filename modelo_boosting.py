@@ -21,6 +21,7 @@ COLUNAS_NUMERICAS = ["area_m2", "quartos", "banheiros", "suites", "vagas_garagem
 COLUNAS_CATEGORICAS = ["tipo_imovel", "cidade"]
 COLUNA_BAIRRO = "bairro"
 RANDOM_STATE = 42
+K_SUAVIZACAO = 10  # fator de suavização do target encoding de bairro
 
 
 def carregar_dataset(caminho: str) -> pd.DataFrame:
@@ -34,6 +35,13 @@ def carregar_dataset(caminho: str) -> pd.DataFrame:
     # sem tipo não é possível garantir que o imóvel é residencial
     df = df.dropna(subset=["tipo_imovel"])
     df = df[df["tipo_imovel"] != "desconhecido"]
+
+    # filtros de área mínima por tipo — casas de 16m² e apts de 20m² são erros de anúncio
+    df = df[~((df["tipo_imovel"] == "casa") & (df["area_m2"] < 40))]
+    df = df[~((df["tipo_imovel"] == "apartamento") & (df["area_m2"] < 25))]
+
+    # banheiros absurdos (>10) são claramente erros de digitação
+    df = df[df["banheiros"].isna() | (df["banheiros"] <= 10)]
 
     # filtro de preço/m² — remove anúncios com valores claramente errados
     # (<R$2k/m² indica erro de digitação ou imóvel comercial; >R$40k/m² são outliers extremos)
@@ -69,19 +77,21 @@ def imputar_medianas(df_treino, df_val, df_teste):
 
 def target_encoding_bairro(df_treino, df_val, df_teste):
     """
-    Calcula duas codificações por bairro, apenas com dados de treino
-    para evitar vazamento de dados:
-    - bairro_encoded:   preço medio do bairro
-    - preco_m2_bairro:  preço medio por m2 do bairro (isola o 
-                        efeito da localizaçao do efeito do tamanho)
+    Target encoding suavizado por bairro (calculado apenas no treino).
+    Fórmula: (n * media_bairro + K * media_geral) / (n + K)
+    Bairros com poucos registros ficam mais próximos da média global,
+    evitando que um único anúncio caro distorça toda a codificação.
     """
     media_geral = df_treino[COLUNA_TARGET].mean()
-    media_por_bairro = df_treino.groupby(COLUNA_BAIRRO)[COLUNA_TARGET].mean()
+    stats = df_treino.groupby(COLUNA_BAIRRO)[COLUNA_TARGET].agg(["mean", "count"])
+    media_por_bairro = (stats["count"] * stats["mean"] + K_SUAVIZACAO * media_geral) / \
+                       (stats["count"] + K_SUAVIZACAO)
 
-    # preço por m2 no treino (evitar confundir bairro caro+grande com bairro medio)
     df_treino["preco_m2_calc"] = df_treino[COLUNA_TARGET] / df_treino["area_m2"]
-    preco_m2_por_bairro = df_treino.groupby(COLUNA_BAIRRO)["preco_m2_calc"].mean()
     preco_m2_geral = df_treino["preco_m2_calc"].mean()
+    stats_m2 = df_treino.groupby(COLUNA_BAIRRO)["preco_m2_calc"].agg(["mean", "count"])
+    preco_m2_por_bairro = (stats_m2["count"] * stats_m2["mean"] + K_SUAVIZACAO * preco_m2_geral) / \
+                          (stats_m2["count"] + K_SUAVIZACAO)
     df_treino.drop(columns=["preco_m2_calc"], inplace=True)
 
     for df in (df_treino, df_val, df_teste):
@@ -93,14 +103,19 @@ def target_encoding_bairro(df_treino, df_val, df_teste):
 
 def criar_features_derivadas(df_treino, df_val, df_teste):
     """
-    Cria features novas:
-    - area_por_quarto: distingue imóveis de alto padrão (espaçosos por quarto)
-                       dos populares (muitos quartos, pouco espaço)
-    - total_comodos:   proxy do porte geral do imóvel
+    Cria features que capturam relações não lineares e ratios de qualidade:
+    - log_area:             log(1+area) captura relação multiplicativa tamanho-preço
+    - area_por_quarto:      distingue imóveis espaçosos dos populares
+    - total_comodos:        proxy do porte geral do imóvel
+    - banheiros_por_quarto: proxy de padrão construtivo (mais banheiros = mais luxo)
+    - vagas_por_quarto:     proxy de padrão do condomínio
     """
     for df in (df_treino, df_val, df_teste):
-        df["area_por_quarto"] = df["area_m2"] / df["quartos"].replace(0, 1)
-        df["total_comodos"]   = df["quartos"] + df["banheiros"]
+        df["log_area"]             = np.log1p(df["area_m2"])
+        df["area_por_quarto"]      = df["area_m2"] / df["quartos"].replace(0, 1)
+        df["total_comodos"]        = df["quartos"] + df["banheiros"]
+        df["banheiros_por_quarto"] = df["banheiros"] / df["quartos"].replace(0, 1)
+        df["vagas_por_quarto"]     = df["vagas_garagem"] / df["quartos"].replace(0, 1)
     return df_treino, df_val, df_teste
 
 
@@ -204,8 +219,8 @@ def main():
 
     df_treino, df_val, df_teste = criar_features_derivadas(df_treino, df_val, df_teste)
 
-    # colunas finais para incluir as features novas
-    FEATURES_NOVAS = ["preco_m2_bairro", "area_por_quarto", "total_comodos"]
+    FEATURES_NOVAS = ["preco_m2_bairro", "log_area", "area_por_quarto",
+                      "total_comodos", "banheiros_por_quarto", "vagas_por_quarto"]
     colunas_finais = COLUNAS_NUMERICAS + COLUNAS_CATEGORICAS + ["bairro_encoded"] + FEATURES_NOVAS
 
     X_treino = df_treino[colunas_finais]
@@ -243,9 +258,9 @@ def main():
         resultados[nome] = metricas
         pipelines[nome] = pipeline
 
-    # tuning do XGBoost com RandomizedSearchCV
+    # tuning do XGBoost
     print("\n=== Tuning XGBoost (RandomizedSearchCV, 30 iterações) ===")
-    espaco = {
+    espaco_xgb = {
         "modelo__n_estimators":    [300, 500, 700],
         "modelo__learning_rate":   [0.01, 0.05, 0.1],
         "modelo__max_depth":       [4, 5, 6, 7],
@@ -253,27 +268,23 @@ def main():
         "modelo__colsample_bytree":[0.6, 0.7, 0.8, 0.9],
         "modelo__min_child_weight":[1, 3, 5],
     }
-    pipeline_xgb = Pipeline([
-        ("pre", montar_preprocessador()),
-        ("modelo", XGBRegressor(random_state=RANDOM_STATE, verbosity=0)),
-    ])
-    busca = RandomizedSearchCV(
-        pipeline_xgb, espaco,
-        n_iter=30, cv=3,
+    busca_xgb = RandomizedSearchCV(
+        Pipeline([("pre", montar_preprocessador(FEATURES_NOVAS)),
+                  ("modelo", XGBRegressor(random_state=RANDOM_STATE, verbosity=0))]),
+        espaco_xgb, n_iter=30, cv=3,
         scoring="neg_mean_absolute_error",
         random_state=RANDOM_STATE, n_jobs=-1, verbose=1,
     )
-    busca.fit(X_treino, y_treino_log)
-    y_pred_xgb_tuned = np.expm1(busca.best_estimator_.predict(X_val))
-    metricas_xgb_tuned = avaliar(y_val_orig, y_pred_xgb_tuned)
+    busca_xgb.fit(X_treino, y_treino_log)
+    metricas_xgb_tuned = avaliar(y_val_orig, np.expm1(busca_xgb.best_estimator_.predict(X_val)))
     imprimir_metricas("XGBoost Tuned — Validação", metricas_xgb_tuned)
-    print(f"  Melhores params: {busca.best_params_}")
+    print(f"  Melhores params: {busca_xgb.best_params_}")
     resultados["XGBoost Tuned"] = metricas_xgb_tuned
-    pipelines["XGBoost Tuned"] = busca.best_estimator_
+    pipelines["XGBoost Tuned"] = busca_xgb.best_estimator_
 
-    # seleciona melhor pelo MAPE
-    melhor_nome = min(resultados, key=lambda n: resultados[n]["MAPE"])
-    print(f"\nMelhor modelo: {melhor_nome} (MAPE {resultados[melhor_nome]['MAPE']:.2f}%)")
+    # XGBoost Tuned é o modelo final — compacto o suficiente para versionamento
+    melhor_nome = "XGBoost Tuned"
+    print(f"\nModelo selecionado: {melhor_nome} (MAPE val {resultados[melhor_nome]['MAPE']:.2f}%)")
 
     # avaliação final no teste
     y_pred_teste = np.expm1(pipelines[melhor_nome].predict(X_teste))

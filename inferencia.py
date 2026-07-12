@@ -58,8 +58,11 @@ def preprocessar(df: pd.DataFrame, pacote: dict) -> pd.DataFrame:
     df["preco_m2_bairro"] = df[COLUNA_BAIRRO].map(preco_m2_por_bairro).fillna(preco_m2_geral)
 
     # features derivadas
-    df["area_por_quarto"] = df["area_m2"] / df["quartos"].replace(0, 1)
-    df["total_comodos"]   = df["quartos"] + df["banheiros"]
+    df["log_area"]             = np.log1p(df["area_m2"])
+    df["area_por_quarto"]      = df["area_m2"] / df["quartos"].replace(0, 1)
+    df["total_comodos"]        = df["quartos"] + df["banheiros"]
+    df["banheiros_por_quarto"] = df["banheiros"] / df["quartos"].replace(0, 1)
+    df["vagas_por_quarto"]     = df["vagas_garagem"] / df["quartos"].replace(0, 1)
 
     return df
 

@@ -7,3 +7,4 @@ joblib
 matplotlib
 requests
 beautifulsoup4
+playwright

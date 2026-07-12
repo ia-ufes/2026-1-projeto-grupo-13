@@ -31,7 +31,7 @@ def preprocessar(df: pd.DataFrame, pacote: dict) -> pd.DataFrame:
     df = df.copy()
 
     # dados faltantes
-    # numé[ericos: usa medianas do treino para ser consistente com o treinamento
+    # numéricos: usa medianas do treino para ser consistente com o treinamento
     medianas = pacote.get("medianas_treino", {})
     for col in COLUNAS_NUMERICAS:
         mediana = medianas.get(col, 0)

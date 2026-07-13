@@ -1,7 +1,7 @@
 
 ---
 
-# Projeto Final - Inteligência Artificial 2026/2
+# Projeto Final - Inteligência Artificial 2026/1
 
 **Tema: Predição de Preço de Venda de Imóveis na Grande Vitória**
 
@@ -18,7 +18,6 @@ Este repositório contém a solução completa de aprendizado de máquina para p
 * `coleta_olx.py`, `coleta_zapimoveis.py` e `merge_datasets.py`: Scripts de aquisição e integração dos dados.
 * `modelo_boosting.joblib`: Modelo treinado pronto para inferência.
 * `inferencia.py`: Script autossuficiente para gerar predições.
-* `Relatorio_Tecnico.pdf`: Documentação técnica completa do projeto.
 * `requirements.txt`: Dependências necessárias.
 
 ## Instruções de Execução

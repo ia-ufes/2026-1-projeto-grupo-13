@@ -15,7 +15,7 @@ Este repositório contém a solução completa de aprendizado de máquina para p
 
 ## Estrutura do Repositório
 
-* `coleta_olx.py` e `merge_datasets.py`: Scripts de aquisição e integração dos dados.
+* `coleta_olx.py`, `coleta_zapimoveis.py` e `merge_datasets.py`: Scripts de aquisição e integração dos dados.
 * `modelo_boosting.joblib`: Modelo treinado pronto para inferência.
 * `inferencia.py`: Script autossuficiente para gerar predições.
 * `Relatorio_Tecnico.pdf`: Documentação técnica completa do projeto.
@@ -35,7 +35,7 @@ python inferencia.py
 
 O script `inferencia.py` processa automaticamente as amostras fornecidas no arquivo `entrada.csv`. Abaixo, a descrição dos atributos necessários:
 
-* **id_imovel**: identificação única da amostra;
+* **id**: identificação única da amostra;
 * **area_m2**: área total em m² do imóvel;
 * **quartos**: número de quartos do imóvel;
 * **banheiros**: número de banheiros do imóvel;

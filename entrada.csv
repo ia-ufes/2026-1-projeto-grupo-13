@@ -1,0 +1,14 @@
+id,area_m2,quartos,banheiros,suites,vagas_garagem,tipo_imovel,bairro,cidade
+1,120,3,,1,2,casa,Manguinhos,Serra
+2,127,3,2,1,2,casa,Morada de Laranjeiras,Serra
+3,95,2,2,0,1,apartamento,Praia da Costa,Vila Velha
+4,56,2,2,1,1,apartamento,Praia da Costa,Vila Velha
+5,560,4,3,1,3,casa,Campo Grande,Cariacica
+6,90,3,2,0,1,apartamento,Bento Ferreira,Vitória
+7,70,3,2,0,1,apartamento,Jardim da Penha,Vitória
+8,90,2,2,1,1,casa,Mata da Praia,Vitória
+9,66,2,1,1,1,apartamento,São Geraldo,Cariacica
+10,330,4,5,4,4,casa,Mata da Praia,Vitória
+11,117,3,2,1,1,apartamento,Praia do Morro,Guarapari
+12,100,3,2,1,,casa,Jacaraípe,Serra
+13,285,4,4,3,,casa,Alphaville Jacuhy,Serra
